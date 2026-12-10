@@ -1,0 +1,20 @@
+# Exclude large data directories from Docker build context
+# (they are mounted as volumes at runtime, not baked into the image)
+data/
+.git/
+.venv/
+venv/
+__pycache__/
+*.pyc
+*.pyo
+.pytest_cache/
+.coverage
+htmlcov/
+*.log
+*.duckdb
+*.duckdb.wal
+.env
+.env.local
+spark-warehouse/
+metastore_db/
+derby.log

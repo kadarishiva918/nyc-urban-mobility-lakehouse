@@ -1,0 +1,154 @@
+# =============================================================================
+# docker-compose.yml – NYC Urban Mobility Lakehouse
+# Windows/WSL2 compatible – forward-slash volume paths, explicit healthchecks
+# =============================================================================
+
+name: nyc-urban-mobility-lakehouse
+
+x-airflow-common: &airflow-common
+  build:
+    context: .
+    dockerfile: Dockerfile
+  env_file:
+    - .env
+  environment: &airflow-common-env
+    AIRFLOW__CORE__EXECUTOR: LocalExecutor
+    AIRFLOW__DATABASE__SQL_ALCHEMY_CONN: postgresql+psycopg2://${POSTGRES_USER:-airflow}:${POSTGRES_PASSWORD:-airflow}@postgres:5432/${POSTGRES_DB:-airflow}
+    AIRFLOW__CORE__FERNET_KEY: ${AIRFLOW__CORE__FERNET_KEY:-}
+    AIRFLOW__WEBSERVER__SECRET_KEY: ${AIRFLOW__WEBSERVER__SECRET_KEY:-supersecret}
+    AIRFLOW__CORE__DAGS_ARE_PAUSED_AT_CREATION: "false"
+    AIRFLOW__CORE__LOAD_EXAMPLES: "false"
+    AIRFLOW__SCHEDULER__ENABLE_HEALTH_CHECK: "true"
+    AIRFLOW__LOGGING__LOGGING_LEVEL: "INFO"
+    # ── Project env ──────────────────────────────────────────────────────────
+    DATA_BRONZE_PATH: ${DATA_BRONZE_PATH:-/opt/airflow/data/bronze}
+    DATA_SILVER_PATH: ${DATA_SILVER_PATH:-/opt/airflow/data/silver}
+    DATA_GOLD_PATH: ${DATA_GOLD_PATH:-/opt/airflow/data/gold}
+    NYC_TLC_BASE_URL: ${NYC_TLC_BASE_URL:-https://d37ci6vzurychx.cloudfront.net/trip-data}
+    NYC_TLC_DATASET: ${NYC_TLC_DATASET:-yellow_tripdata}
+    OPEN_METEO_BASE_URL: ${OPEN_METEO_BASE_URL:-https://archive-api.open-meteo.com/v1/archive}
+    OPEN_METEO_LATITUDE: ${OPEN_METEO_LATITUDE:-40.7128}
+    OPEN_METEO_LONGITUDE: ${OPEN_METEO_LONGITUDE:--74.0060}
+    DUCKDB_PATH: ${DUCKDB_PATH:-/opt/airflow/warehouse/nyc_lakehouse.duckdb}
+    SPARK_MASTER: ${SPARK_MASTER:-local[*]}
+    SPARK_DRIVER_MEMORY: ${SPARK_DRIVER_MEMORY:-2g}
+    SPARK_EXECUTOR_MEMORY: ${SPARK_EXECUTOR_MEMORY:-2g}
+    JAVA_HOME: /usr/lib/jvm/java-17-openjdk-amd64
+  volumes:
+    # Forward-slash paths are required for Docker Desktop on Windows + WSL2
+    - ./dags:/opt/airflow/dags
+    - ./spark_jobs:/opt/airflow/spark_jobs
+    - ./quality:/opt/airflow/quality
+    - ./warehouse:/opt/airflow/warehouse
+    - ./dashboard:/opt/airflow/dashboard
+    - ./data:/opt/airflow/data
+    - ./tests:/opt/airflow/tests
+    - airflow-logs:/opt/airflow/logs
+    - airflow-plugins:/opt/airflow/plugins
+  user: "${AIRFLOW_UID:-50000}:0"
+  depends_on:
+    postgres:
+      condition: service_healthy
+  networks:
+    - lakehouse-net
+
+services:
+  # ── Metadata database ─────────────────────────────────────────────────────
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-airflow}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-airflow}
+      POSTGRES_DB: ${POSTGRES_DB:-airflow}
+    volumes:
+      - postgres-db:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-airflow} -d ${POSTGRES_DB:-airflow}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+    restart: always
+    networks:
+      - lakehouse-net
+
+  # ── One-shot initialiser ──────────────────────────────────────────────────
+  # Run manually:  docker compose run --rm airflow-init
+  # Or it runs automatically before webserver/scheduler on first `up`
+  airflow-init:
+    <<: *airflow-common
+    command:
+      - bash
+      - -c
+      - |
+        airflow db migrate
+        airflow users create -u admin -p admin -f Admin -l User -r Admin -e admin@example.com || echo "User already exists"
+        echo "airflow-init complete"
+    environment:
+      <<: *airflow-common-env
+      _AIRFLOW_DB_MIGRATE: "true"
+      _AIRFLOW_WWW_USER_CREATE: "true"
+    restart: "no"
+
+
+  # ── Webserver ─────────────────────────────────────────────────────────────
+  airflow-webserver:
+    <<: *airflow-common
+    command: webserver
+    ports:
+      - "8080:8080"
+    healthcheck:
+      test: ["CMD", "curl", "--fail", "http://localhost:8080/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 60s
+    restart: always
+    depends_on:
+      postgres:
+        condition: service_healthy
+      airflow-init:
+        condition: service_completed_successfully
+
+  # ── Scheduler ─────────────────────────────────────────────────────────────
+  airflow-scheduler:
+    <<: *airflow-common
+    command: scheduler
+    healthcheck:
+      test: ["CMD", "curl", "--fail", "http://localhost:8974/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 60s
+    restart: always
+    depends_on:
+      postgres:
+        condition: service_healthy
+      airflow-init:
+        condition: service_completed_successfully
+
+  # ── Streamlit Dashboard ───────────────────────────────────────────────────
+  dashboard:
+    <<: *airflow-common
+    command: >
+      bash -c "streamlit run /opt/airflow/dashboard/app.py
+               --server.port 8501
+               --server.address 0.0.0.0
+               --server.headless true"
+    ports:
+      - "8501:8501"
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+      airflow-init:
+        condition: service_completed_successfully
+
+volumes:
+  postgres-db:
+  airflow-logs:
+  airflow-plugins:
+
+networks:
+  lakehouse-net:
+    driver: bridge

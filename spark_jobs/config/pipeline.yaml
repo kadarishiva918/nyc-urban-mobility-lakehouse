@@ -1,0 +1,62 @@
+# spark_jobs/config/pipeline.yaml
+# ─────────────────────────────────────────────────────────────────────────────
+# Central configuration for all Spark jobs.
+# Values can be overridden at runtime via CLI flags.
+# ─────────────────────────────────────────────────────────────────────────────
+
+spark:
+  master: "${SPARK_MASTER:-local[*]}"
+  app_name: "nyc-taxi-weather"
+  driver_memory: "${SPARK_DRIVER_MEMORY:-2g}"
+  executor_memory: "${SPARK_EXECUTOR_MEMORY:-2g}"
+  log_level: "WARN"
+  extra_configs:
+    spark.sql.parquet.enableVectorizedReader: "true"
+    spark.sql.shuffle.partitions: "8"
+    spark.serializer: "org.apache.spark.serializer.KryoSerializer"
+
+taxi:
+  # Columns kept after cleaning
+  keep_columns:
+    - tpep_pickup_datetime
+    - tpep_dropoff_datetime
+    - passenger_count
+    - trip_distance
+    - PULocationID
+    - DOLocationID
+    - fare_amount
+    - tip_amount
+    - total_amount
+    - payment_type
+
+  # Hard filters for bad rows
+  filters:
+    min_trip_distance_miles: 0.1
+    max_trip_distance_miles: 200.0
+    min_fare_amount: 2.50
+    max_fare_amount: 5000.0
+    min_passenger_count: 1
+    max_passenger_count: 8
+    valid_payment_types: [1, 2, 3, 4, 5, 6]
+    # Source has a handful of rows with absurd pickup years (e.g. 2002);
+    # guard the silver layer against them.
+    min_pickup_year: 2020
+    max_pickup_year: 2030
+
+weather:
+  # Hourly columns from Open-Meteo response
+  columns:
+    - time
+    - temperature_2m
+    - precipitation
+    - windspeed_10m
+    - weathercode
+    - visibility
+    - snowfall
+
+join:
+  # Round trip pickup time to the hour for weather join
+  join_precision: hour
+  join_keys:
+    left: pickup_hour          # derived column
+    right: weather_hour        # derived column

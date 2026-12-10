@@ -1,0 +1,3 @@
+# warehouse/ – DuckDB database files
+# nyc_lakehouse.duckdb is generated at runtime by gold_loader.py.
+# It is excluded from version control via .gitignore.

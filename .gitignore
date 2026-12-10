@@ -1,0 +1,69 @@
+# ─────────────────────────────────────────────────────────────────────────────
+# .gitignore – NYC Taxi Weather Lakehouse
+# ─────────────────────────────────────────────────────────────────────────────
+
+# Environment / secrets
+.env
+*.env.local
+
+# ── Data directories (never commit raw/processed data) ───────────────────────
+data/bronze/
+data/silver/
+data/gold/
+warehouse/*.duckdb
+warehouse/*.duckdb.wal
+
+# ── Python ───────────────────────────────────────────────────────────────────
+__pycache__/
+*.py[cod]
+*.so
+*.egg
+*.egg-info/
+dist/
+build/
+.eggs/
+.venv/
+venv/
+env/
+.Python
+
+# ── Pytest / coverage ─────────────────────────────────────────────────────────
+.pytest_cache/
+.coverage
+coverage.xml
+htmlcov/
+
+# ── Great Expectations ────────────────────────────────────────────────────────
+quality/uncommitted/
+quality/ge_context/
+
+# ── Spark ─────────────────────────────────────────────────────────────────────
+derby.log
+metastore_db/
+spark-warehouse/
+
+# ── Airflow ───────────────────────────────────────────────────────────────────
+logs/
+airflow.cfg
+airflow.db
+standalone_admin_password.txt
+
+# ── Docker ────────────────────────────────────────────────────────────────────
+.docker/
+
+# ── IDEs ──────────────────────────────────────────────────────────────────────
+.vscode/
+.idea/
+*.swp
+*.swo
+.DS_Store
+Thumbs.db
+
+# ── Jupyter ───────────────────────────────────────────────────────────────────
+.ipynb_checkpoints/
+*.ipynb
+
+# ── Misc ──────────────────────────────────────────────────────────────────────
+*.log
+*.tmp
+*.bak

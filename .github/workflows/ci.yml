@@ -1,0 +1,103 @@
+# =============================================================================
+# .github/workflows/ci.yml – Lint + Test CI pipeline
+# =============================================================================
+# Triggers: every push and pull request to main/develop branches.
+# Jobs:
+#   lint  – ruff checks (style + type safety)
+#   test  – pytest unit tests with PySpark (Java 17)
+# =============================================================================
+
+name: CI – Lint & Test (nyc-urban-mobility-lakehouse)
+
+on:
+  push:
+    branches: [main, develop]
+  pull_request:
+    branches: [main, develop]
+
+env:
+  PYTHON_VERSION: "3.11"
+  JAVA_VERSION: "17"
+
+jobs:
+  # ── Lint ───────────────────────────────────────────────────────────────────
+  lint:
+    name: Ruff Lint
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+          cache: pip
+
+      - name: Install ruff
+        run: pip install ruff==0.4.7
+
+      - name: Run ruff (lint)
+        run: ruff check . --output-format=github
+
+      - name: Run ruff (format check)
+        run: ruff format --check .
+
+  # ── Test ───────────────────────────────────────────────────────────────────
+  test:
+    name: Pytest (PySpark + DuckDB)
+    runs-on: ubuntu-latest
+    needs: lint
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Set up Java ${{ env.JAVA_VERSION }}
+        uses: actions/setup-java@v4
+        with:
+          java-version: ${{ env.JAVA_VERSION }}
+          distribution: temurin
+
+      - name: Set up Python ${{ env.PYTHON_VERSION }}
+        uses: actions/setup-python@v5
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+          cache: pip
+
+      - name: Install Python dependencies
+        run: |
+          pip install --upgrade pip
+          pip install -r requirements.txt
+
+      - name: Set environment variables for tests
+        run: |
+          echo "DATA_BRONZE_PATH=/tmp/bronze"   >> $GITHUB_ENV
+          echo "DATA_SILVER_PATH=/tmp/silver"   >> $GITHUB_ENV
+          echo "DATA_GOLD_PATH=/tmp/gold"        >> $GITHUB_ENV
+          echo "NYC_TLC_BASE_URL=https://d37ci6vzurychx.cloudfront.net/trip-data" >> $GITHUB_ENV
+          echo "NYC_TLC_DATASET=yellow_tripdata" >> $GITHUB_ENV
+          echo "OPEN_METEO_BASE_URL=https://archive-api.open-meteo.com/v1/archive" >> $GITHUB_ENV
+          echo "OPEN_METEO_LATITUDE=40.7128"    >> $GITHUB_ENV
+          echo "OPEN_METEO_LONGITUDE=-74.0060"  >> $GITHUB_ENV
+          echo "DUCKDB_PATH=/tmp/test.duckdb"   >> $GITHUB_ENV
+          echo "SPARK_MASTER=local[2]"          >> $GITHUB_ENV
+          echo "SPARK_DRIVER_MEMORY=1g"         >> $GITHUB_ENV
+          echo "SPARK_EXECUTOR_MEMORY=1g"       >> $GITHUB_ENV
+
+      - name: Run tests
+        run: |
+          pytest tests/ \
+            --tb=short \
+            -v \
+            --cov=spark_jobs \
+            --cov=quality \
+            --cov=warehouse \
+            --cov-report=term-missing \
+            --cov-report=xml:coverage.xml
+
+      - name: Upload coverage report
+        uses: codecov/codecov-action@v4
+        if: always()
+        with:
+          file: coverage.xml
+          fail_ci_if_error: false
